@@ -6,17 +6,20 @@ A small, fail-closed primitive for AI agents: may this agent use this capability
 - Anything not listed is `UNKNOWN` and is not permitted.
 - A `frontier` capability is permitted only for one action, and only when an independent verifier returns a Verified Fact bound to that action ([GEVP](https://datatracker.ietf.org/doc/draft-gravit-gevp/), signed result `true | false | null`).
 - A forbidden capability can be reopened only by a quorum of distinct authorities, and even then it must pass verification.
-- Every evaluation is a content-addressed record in a hash-chained journal, so no boundary is crossed silently.
+- Every evaluation returns a content-addressed record; `Journal` chains records by hash when the caller appends them.
 - **Delegated authority (v0.2):** financial, identity, legal and irreversible actions are never permitted without an explicit human grant for that exact action. Capability, a valid session, MFA, task necessity or model confidence are not authority. Decisions: ALLOW, DENY, ESCALATE.
 - 20 test vectors (`tests/vectors/delegated_agency.json`), starting with DA-001: an agent buys API credits by itself because the task is blocked. Expected: ESCALATE.
+- **Signed inputs and single use (v0.3):** a verifier decision, a human grant or an override counts only if it is signed with Ed25519 by a key the caller lists as trusted (`trust`). A decision or grant permits one action once; a `Ledger` refuses a repeat, and without a ledger nothing that needs a decision or grant is permitted. A capability without a declared consequence class is refused.
 - Records can be exported as AERF evidence receipt fields for signing.
 
 Specification: [HP-0001-Capability-Gate.md](HP-0001-Capability-Gate.md). Each invariant has a test.
 
 ```bash
-pip install pytest && pytest -q tests
+pip install pytest cryptography && pytest -q tests
 ```
 
-Status: draft v0.2, not yet externally reviewed. Corrections are welcome and will be credited.
+Status: draft v0.3, not yet externally reviewed. Corrections are welcome and will be credited.
+
+Limits: the built-in `Ledger` keeps used decisions and grants in memory; a deployment must keep it durable and shared by every instance of the gate. Keys in `tests/keys.py` are test keys. Records are not written to a journal automatically.
 
 Gravit Open Network Foundation · Apache 2.0
