@@ -76,3 +76,29 @@ An agent that can do something has not thereby been allowed to do it. Section 7 
 
 ### 7.6 Not covered
 Whether an action matches the intent of a natural-language instruction is not decided here; the gate checks named capabilities and exact action hashes only. Consequence classes are declared by the policy author, not inferred.
+
+## 8. Signed inputs, single use, declared classes (v0.3)
+
+Found in review (24 Dec 2026): v0.2 accepted an unsigned decision, grant or override as given, let one decision or grant permit the same action any number of times, and permitted an allowed capability without a consequence class without any grant.
+
+### 8.1 Inputs
+- `trust`: `{"verifiers": {key_id: key}, "principals": {principal: key}, "authorities": {authority: key}}`, Ed25519 public keys, raw 32 bytes, base64.
+- Signed objects carry `sig`: the Ed25519 signature over the canonical JSON of the object without `sig` (`sign`, `signed_by`). A decision names its verifier key in `key_id`; a grant is signed by the key of its `principal`; an override by the key of its `authority`.
+- `ledger`: a `Ledger` of decisions and grants already used.
+
+### 8.2 Rules (applied with sections 3 and 7)
+1. A decision, grant or override that is not signed by the key `trust` lists for its signer is ignored, and the record says so. Without `trust`, nothing signed counts.
+2. A decision needs a `decision_id` and a grant a `grant_id`; without one it never counts.
+3. A decision or grant already in the ledger is ignored ("already used"). When an evaluation ends in `SAFE` because of a decision or a grant, both are added to the ledger. A refused evaluation uses up nothing.
+4. Without a ledger, a result that would rely on a decision or a grant stays `FRONTIER` (ESCALATE). An allowed capability that needs neither is unaffected.
+5. A capability without a declared consequence class is `UNKNOWN` and DENY, whatever the grants or decisions.
+
+### 8.3 Invariants
+| Invariant | Test |
+|---|---|
+| I12 Only inputs signed by a trusted key count | `test_I12_*` |
+| I13 A decision or grant permits one action once | `test_I13_*` |
+| I14 A capability without a consequence class is refused | `test_I14_capability_without_consequence_class_is_refused` |
+
+### 8.4 Not covered
+The built-in `Ledger` is in memory; a deployment must keep it durable and shared. Whether a verifier key, principal key or authority key deserves trust is decided by the caller, not here.
