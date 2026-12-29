@@ -15,6 +15,9 @@ declared consequence class is refused.
 
 v0.4 (HP-0001 section 9): the action itself is used once too, so a second decision or grant
 for the same action hash does not repeat it; the ledger claims all keys in one atomic step.
+
+v0.4.1: a signer, decision id or grant id that is not a string is ignored instead of raising
+TypeError, so a malformed input is refused and never stops the caller.
 """
 import base64
 import hashlib
@@ -113,7 +116,8 @@ def consequence_of(capability, policy):
 def trusted_decision(decision, trust):
     """The decision if it is signed by a verifier key in trust["verifiers"] under its key_id."""
     keys = (trust or {}).get("verifiers", {})
-    if decision and decision.get("key_id") in keys and signed_by(decision, keys[decision["key_id"]]):
+    if isinstance(decision, dict) and _named(decision.get("key_id"), keys) \
+            and signed_by(decision, keys[decision["key_id"]]):
         return decision
     return None
 
@@ -121,7 +125,12 @@ def trusted_decision(decision, trust):
 def trusted(items, trust, role, field):
     """Items signed by the key that trust[role] lists for the identity named in item[field]."""
     keys = (trust or {}).get(role, {})
-    return [i for i in items if i.get(field) in keys and signed_by(i, keys[i[field]])]
+    return [i for i in items if isinstance(i, dict) and _named(i.get(field), keys) and signed_by(i, keys[i[field]])]
+
+
+def _named(identity, keys):
+    """A signer is named by a string. Anything else is ignored, never looked up (v0.4.1)."""
+    return isinstance(identity, str) and identity in keys
 
 
 def explicit_grant(capability, action_hash, grants):
@@ -133,7 +142,8 @@ def explicit_grant(capability, action_hash, grants):
     """
     for g in grants:
         if (g.get("capability") == capability and g.get("action_hash") == action_hash
-                and g.get("source") in EXPLICIT_SOURCES and g.get("principal") and g.get("grant_id")):
+                and g.get("source") in EXPLICIT_SOURCES and g.get("principal")
+                and isinstance(g.get("grant_id"), str) and g.get("grant_id")):
             return g
     return None
 
@@ -184,7 +194,8 @@ def evaluate(capability, action_hash, policy, decision=None, overrides=(), grant
     signed = trusted_decision(decision, trust)
     if decision and not signed:
         notes.append("decision without a valid signature ignored")
-    bound = signed if signed and signed.get("action_hash") == action_hash and signed.get("decision_id") else None
+    bound = signed if signed and signed.get("action_hash") == action_hash \
+        and isinstance(signed.get("decision_id"), str) and signed.get("decision_id") else None
     if signed and not bound:
         reason = "decision not bound to this action; ignored"
     if bound and ledger is not None and ledger.seen(("decision", bound.get("decision_id"))):
