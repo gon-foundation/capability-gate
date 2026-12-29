@@ -11,7 +11,7 @@ A small, fail-closed primitive for AI agents: may this agent use this capability
 - 20 test vectors (`tests/vectors/delegated_agency.json`), starting with DA-001: an agent buys API credits by itself because the task is blocked. Expected: ESCALATE.
 - **Signed inputs and single use (v0.3):** a verifier decision, a human grant or an override counts only if it is signed with Ed25519 by a key the caller lists as trusted (`trust`). A decision or grant permits one action once; a `Ledger` refuses a repeat, and without a ledger nothing that needs a decision or grant is permitted. A capability without a declared consequence class is refused.
 - **One action once (v0.4):** an action permitted by a decision or a grant is not permitted again by another one. A repeat that is wanted needs another action hash, so put an order number or nonce into the hashed action. The ledger claims action, decision and grant in one atomic step.
-- **Malformed signers (v0.4.1):** a signer, decision id or grant id that is not a string is ignored, so the input is refused and `evaluate` does not raise. Found in an independent review of Gravit MCP Gate on 29 December 2026.
+- **Malformed signers (v0.4.1):** a signer, decision id or grant id that is not a string is ignored, so the input is refused and `evaluate` does not raise. Found in an internal review of Gravit MCP Gate with a second AI model on 29 December 2026.
 - Records can be exported as AERF evidence receipt fields for signing.
 
 Specification: [HP-0001-Capability-Gate.md](HP-0001-Capability-Gate.md). Each invariant has a test.
