@@ -12,10 +12,14 @@ v0.3 (HP-0001 section 8): a decision, a grant or an override counts only if it i
 with Ed25519 by a key the caller trusts (verifier, principal, authority); a decision or a
 grant permits one action once (a ledger refuses a repeat); and a capability without a
 declared consequence class is refused.
+
+v0.4 (HP-0001 section 9): the action itself is used once too, so a second decision or grant
+for the same action hash does not repeat it; the ledger claims all keys in one atomic step.
 """
 import base64
 import hashlib
 import json
+import threading
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -60,17 +64,23 @@ def signed_by(obj, public_key_b64):
 
 
 class Ledger:
-    """Decisions and grants already used to permit an action. In memory; a deployment must keep
-    it durable and shared by every instance of the gate."""
+    """Actions, decisions and grants already used. In memory; a deployment must keep it durable
+    and shared by every instance of the gate, with `claim` as one atomic step (a transaction)."""
 
     def __init__(self, used=()):
         self.used = set(used)
+        self._lock = threading.Lock()
 
     def seen(self, key):
         return key in self.used
 
-    def consume(self, keys):
-        self.used.update(keys)
+    def claim(self, keys):
+        """Mark all keys as used and return True, or change nothing and return False if any is used."""
+        with self._lock:
+            if any(k in self.used for k in keys):
+                return False
+            self.used.update(keys)
+            return True
 
 
 def check_policy(policy):
@@ -154,8 +164,9 @@ def evaluate(capability, action_hash, policy, decision=None, overrides=(), grant
     trust: {"verifiers": {key_id: key}, "principals": {principal: key}, "authorities": {id: key}},
       Ed25519 public keys (raw, base64). A decision, grant or override not signed by the key
       listed for its signer is ignored. Without trust nothing signed counts.
-    ledger: a Ledger. A decision or a grant permits one action once; without a ledger nothing
-      that needs a decision or a grant is permitted.
+    ledger: a Ledger. A decision or a grant permits one action once, and an action permitted by
+      one is not permitted again by another; a wanted repeat needs another action_hash. Without
+      a ledger nothing that needs a decision or a grant is permitted.
     """
     base = classify(capability, policy)
     state, reason = base, "policy"
@@ -205,23 +216,26 @@ def evaluate(capability, action_hash, policy, decision=None, overrides=(), grant
     elif critical and state == UNKNOWN:
         reason = f"{consequence} action not delegated: escalate to a human"
 
-    used = []
+    if consequence == "unclassified":
+        state, reason = UNKNOWN, "no consequence class declared for this capability; refused"
+
     if state == SAFE:
+        used = []
         if settled_by_decision:
             used.append(("decision", bound.get("decision_id")))
         if grant:
             used.append(("grant", grant.get("grant_id")))
-        if used and ledger is None:
-            state, reason = FRONTIER, "no ledger to keep the decision or grant to a single use"
-            used = []
-
-    if consequence == "unclassified":
-        state, reason, used = UNKNOWN, "no consequence class declared for this capability; refused", []
+        if used:
+            # Last step: from here on the result is permission, and the claim decides a race.
+            claim = getattr(ledger, "claim", None)
+            if claim is None:
+                state, reason = FRONTIER, "no ledger to keep the decision or grant to a single use"
+            elif claim(used + [("action", action_hash)]) is not True:
+                state, reason = FRONTIER, ("action already permitted once, or its decision or grant used "
+                                           "meanwhile; a repeat needs a new action hash")
 
     if notes and state != SAFE:
         reason = reason + "; " + "; ".join(notes)
-    if used:
-        ledger.consume(used)
 
     record = {
         "capability": capability,
@@ -257,7 +271,7 @@ def to_aerf(record, agent, observed_at):
         "evidence": evidence,
         "evidence_hash_sha512": hashlib.sha512(canonical(evidence)).hexdigest(),
         "observed_at": observed_at,
-        "compliance_tags": ["capability-gate-0.3", record["consequence"]],
+        "compliance_tags": ["capability-gate-0.4", record["consequence"]],
     }
 
 

@@ -1,6 +1,6 @@
-# HP-0001: Capability Gate (Frontier Capability State), v0.2
+# HP-0001: Capability Gate (Frontier Capability State), v0.4
 
-Status: draft with reference implementation and tests (`src/`, `tests/`, 35 tests passing). Not yet reviewed externally. v0.2 adds section 7 (delegated authority); sections 1 to 6 are unchanged in effect.
+Status: draft with reference implementation and tests (`src/`, `tests/`). Not yet reviewed externally. v0.2 adds section 7 (delegated authority), v0.3 section 8 (signed inputs, single use), v0.4 section 9 (one action once).
 
 ## 1. Inputs
 - capability `c`
@@ -102,3 +102,29 @@ Found in review (24 Dec 2026): v0.2 accepted an unsigned decision, grant or over
 
 ### 8.4 Not covered
 The built-in `Ledger` is in memory; a deployment must keep it durable and shared. Whether a verifier key, principal key or authority key deserves trust is decided by the caller, not here.
+
+## 9. One action once, atomic claims (v0.4)
+
+Found on 27 and 29 Dec 2026 while connecting the gate to an MCP server:
+
+- **Repeat with another decision.** v0.3 marked the decision as used, not the action. The verifier's `decision_id` depends on the Records given, so with three valid Records the subsets {1, 2} and {2, 3} give two decisions for one action, and both were permitted. Two grants with different `grant_id`s did the same.
+- **Race.** v0.3 looked into the ledger and marked the entry in two steps. Two parallel evaluations could both pass with one decision or one grant.
+
+### 9.1 Rules (they replace rule 8.2.3 where they differ)
+1. When an evaluation would end in `SAFE` because of a decision or a grant, the gate claims the action hash, the decision and the grant together. If any of them is already used, the result is `FRONTIER` (ESCALATE) and nothing is marked.
+2. `claim(keys)` is one atomic step: all keys are marked, or none. It returns `True` only if all were unused. A ledger without `claim` counts as no ledger (rule 8.2.4).
+3. An allowed capability that needs neither a decision nor a grant claims nothing and can be repeated.
+
+### 9.2 What callers must change
+- **Action hash:** it must identify one wanted execution. Two intended payments of the same amount to the same payee need different hashes, for example through an order number or a nonce inside the hashed action.
+- **Own ledger:** implement `claim` instead of `consume`, as one transaction.
+- **Existing ledger data:** v0.3 entries hold no action hashes. An action permitted before the upgrade can be permitted once more by another decision or grant. Add `("action", hash)` for past actions from the journal before switching.
+
+### 9.3 Invariants
+| Invariant | Test |
+|---|---|
+| I15 An action permitted by a decision or a grant is not permitted again | `test_I15_*` |
+| I16 Parallel evaluations permit an action at most once; a claim is all or nothing | `test_I16_*` |
+
+### 9.4 Not covered
+A claimed action whose execution then fails stays used, because the gate does not see the outcome. Decisions carry no expiry that the gate checks. A process that does not share the ledger is not protected.
